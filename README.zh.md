@@ -83,3 +83,23 @@ Tars 除了默认的模版， 也支持自定义模版，可以创建属于自�
 ## License
 
 Tars 的开源协议为 BSD-3-Clause，详情参见[LICENSE.TXT](https://github.com/TarsCloud/Tars/blob/master/LICENSE.TXT)。
+
+## 重建 Web 代理（预览）
+
+从 TarsWeb 根目录执行。先在副本中检查差异，确认后只替换生成的 Proxy.js 和 Tars.js 文件。
+
+```sh
+export TARSC_EXECUTABLE=/absolute/path/to/tarsc
+work=$(mktemp -d)
+cp -R rpc/proxy "$work/"
+sh "$work/proxy/create.sh"
+sh "$work/proxy/getservant/lib/create.sh"
+diff -ru rpc/proxy "$work/proxy" || test "$?" = 1
+```
+
+当前检出包含 7 份 IDL。缺少 BenchmarkNode、BenchmarkAdmin 或 DCacheOpt 时脚本会提示并跳过，其他生成错误会中止执行。取消 TARSC_EXECUTABLE 和 TARSC_BIN 后使用 ~/.tars/versions。
+
+
+### 安装 IDL 编译器
+
+首次生成代码前执行 `sh rpc/proxy/scripts/install-tarsc.sh`，Windows PowerShell 执行 `.\rpc\proxy\scripts\install-tarsc.ps1`。脚本按 `tarsc.lock` 校验并安装当前主机的编译器。各项目共享 `~/.tars/versions` 或 `TARSC_CACHE_DIR`。离线时追加 `--assets 目录`（PowerShell 用 `-Assets 目录`），提供同批 ZIP。

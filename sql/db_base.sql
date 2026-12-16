@@ -43,7 +43,7 @@ DROP TABLE IF EXISTS `t_flow_control`;
 /*!40101 SET character_set_client = utf8 */;
 CREATE TABLE `t_flow_control` (
   `f_id` int(11) NOT NULL AUTO_INCREMENT,
-  `f_station_id` varchar(64) NOT NULL COMMENT '站点英文名, 对于wup接口调用的tars，就是服务的obj',
+  `f_station_id` varchar(64) NOT NULL COMMENT '站点英文名, 对于TUP接口调用的tars，就是服务的obj',
   `f_duration` int(10) NOT NULL DEFAULT '60' COMMENT '时间窗口，单位秒， 默认为60秒',
   `f_max_flow` int(10) NOT NULL COMMENT '最大流量，即在f_duration时间内最多请求f_max_flow次',
   `f_valid` int(2) NOT NULL DEFAULT '1' COMMENT '1:valid, 0:invalid',
