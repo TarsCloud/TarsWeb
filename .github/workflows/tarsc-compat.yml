@@ -1,0 +1,23 @@
+name: tarsc compatibility
+on:
+  push:
+    branches: [codex/tarsc-v1]
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Verify compatibility
+        shell: bash
+        run: |
+          sh rpc/proxy/scripts/install-tarsc.sh
+          sh rpc/proxy/create.sh
+          sh rpc/proxy/getservant/lib/create.sh
+          find rpc/proxy -name '*.js' -print0 | xargs -0 -n1 node --check
