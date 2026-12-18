@@ -59,3 +59,23 @@ Open source modules based on tars and tars web are as follows:
 * [@tars/DCache](https://www.npmjs.com/package/@tars/dcache): the extension module of tar web, which is used to manage the management platform of DCache services.
 License
 The open source protocol of tars is bsd-3-clause. For details, see [license.txt](https://github.com/tarscloud/tars/blob/master/license.txt).
+
+## Regenerate Web proxies (preview)
+
+Run from the TarsWeb root. Review the temporary copy and replace only generated Proxy.js and Tars.js files.
+
+```sh
+export TARSC_EXECUTABLE=/absolute/path/to/tarsc
+work=$(mktemp -d)
+cp -R rpc/proxy "$work/"
+sh "$work/proxy/create.sh"
+sh "$work/proxy/getservant/lib/create.sh"
+diff -ru rpc/proxy "$work/proxy" || test "$?" = 1
+```
+
+This checkout contains seven IDLs. The scripts report and skip absent BenchmarkNode, BenchmarkAdmin and DCacheOpt inputs. Other generation errors stop the script. Unset TARSC_EXECUTABLE and TARSC_BIN to use ~/.tars/versions. Use the original SDK to restore the old implementation.
+
+
+### Install the IDL compiler
+
+Before generating code, run `sh rpc/proxy/scripts/install-tarsc.sh` or `.\rpc\proxy\scripts\install-tarsc.ps1` in Windows PowerShell. The installer verifies the host tool against `tarsc.lock` and shares it through `~/.tars/versions` or `TARSC_CACHE_DIR`. For offline use, pass `--assets DIRECTORY` (PowerShell `-Assets DIRECTORY`) with the matching ZIP.

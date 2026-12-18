@@ -1,5 +1,7 @@
+## v3.0.17 (2026-12-18)
 
-
+- Generate web RPC proxies with locked tarsc v1.1.2 and include Linux, macOS and Windows installation scripts.
+- 使用锁定的 tarsc v1.1.2 生成 Web RPC 代理，提供 Linux、macOS 和 Windows 安装脚本。
 
 ## 20260718(3.0.16)
 
