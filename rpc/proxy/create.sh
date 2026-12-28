@@ -1,7 +1,7 @@
 #!/bin/sh
 set -eu
 cd "$(dirname "$0")"
-compiler=$(sh ./scripts/install-tarsc.sh --resolve)
+compiler=$(sh ./scripts/install-tarsc.sh --ensure)
 set -- "$compiler" --compat=tars2node
 if [ -f BenchmarkNode.tars ]; then "$@" BenchmarkNode.tars; else echo "Skipping absent optional BenchmarkNode.tars" >&2; fi
 if [ -f BenchmarkAdmin.tars ]; then "$@" --client BenchmarkAdmin.tars; else echo "Skipping absent optional BenchmarkAdmin.tars" >&2; fi

@@ -17,7 +17,6 @@ jobs:
       - name: Verify compatibility
         shell: bash
         run: |
-          sh rpc/proxy/scripts/install-tarsc.sh
           sh rpc/proxy/create.sh
           sh rpc/proxy/getservant/lib/create.sh
           find rpc/proxy -name '*.js' -print0 | xargs -0 -n1 node --check
