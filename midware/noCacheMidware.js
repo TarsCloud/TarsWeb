@@ -14,12 +14,17 @@
  * specific language governing permissions and limitations under the License.
  */
 
-module.exports = async (ctx, next) => {
+function setHeaders(ctx) {
 	if (ctx && ctx.set) {
 		ctx.set('Surrogate-Control', 'no-store');
 		ctx.set('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
 		ctx.set('Pragma', 'no-cache');
 		ctx.set('Expires', '0');
 	}
+}
+
+module.exports = async (ctx, next) => {
+	setHeaders(ctx);
 	await next();
 };
+module.exports.setHeaders = setHeaders;

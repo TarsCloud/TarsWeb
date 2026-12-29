@@ -88,7 +88,7 @@ app.use(async (ctx, next) => {
 
         if ((myurl.pathname.lastIndexOf('.html') != -1 || myurl.pathname == '/') && myurl.pathname != '/adminPass.html') {
 
-            logger.info('/adminPass.html?redirect_url=' + encodeURIComponent(ctx.url));
+            logger.info('[login] redirect to activation page');
             ctx.redirect('/adminPass.html?redirect_url=' + encodeURIComponent(ctx.url));
             return;
         }
@@ -102,7 +102,10 @@ app.use(async (ctx, next) => {
     await next();
 });
 
-app.use(loginMidware(loginConf));
+app.use(loginMidware(loginConf, {
+    homePage: WebConf.isEnableK8s() ? '/k8s.html' : '/tars.html',
+    logger
+}));
 
 
 //安装包资源中间件

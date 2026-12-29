@@ -1,11 +1,17 @@
 // 第三方登录相关
 const request = require('request-promise-any');
 const _ = require('lodash');
-const url = require('url');
 
-module.exports = (loginConf) => {
+const { setHeaders: noCache } = require('./noCacheMidware');
+
+module.exports = (loginConf, { homePage = '/tars.html', logger } = {}) => {
   try {
+    const builtIn = loginConf.loginUrl.split(/[?#]/)[0] === '/login.html';
+    const ticketParam = loginConf.ticketParamName || 'ticket';
+    const ticketCookie = loginConf.ticketCookieName || 'ticket';
+    const uidCookie = loginConf.uidCookieName || 'uid';
     const cookieDomainConfig = {
+      path: '/',
       domain: loginConf.cookieDomain || '', // 用户cookie域
       httpOnly: false,
     };
@@ -15,12 +21,19 @@ module.exports = (loginConf) => {
 
     return async (ctx, next) => {
 
-      // console.log(ctx.request.path);
+      const path = ctx.request.path;
+      const logout = path === '/logout' ||
+        (ctx.method === 'GET' && (path === '/pages/server/api/logout' || path === '/api/logout'));
+      // 登录中间件可能在路由的 noCacheMidware 之前直接返回。
+      if (logout || path === '/' || path.endsWith('.html') || ctx.query[ticketParam] ||
+          path === '/pages/server/api/login' || path === '/web/captcha') {
+        noCache(ctx);
+      }
 
-      if (ctx.request.path === '/logout' ||
-          (ctx.method === 'GET' && ctx.request.path === '/pages/server/api/logout')) {
-        ctx.cookies.set(loginConf.ticketCookieName || 'ticket', null, cookieDomainConfig);
-        ctx.cookies.set(loginConf.uidCookieName || 'uid', null, cookieDomainConfig);
+      if (logout) {
+        ctx.cookies.set(ticketCookie, null, cookieDomainConfig);
+        ctx.cookies.set(uidCookie, null, cookieDomainConfig);
+        if (logger) logger.info('[login] logout, cookies cleared');
         toLogoutPage(ctx);
       } else if (!loginConf.enableLogin) {
         ctx.uid = loginConf.defaultLoginUid || '';
@@ -34,41 +47,23 @@ module.exports = (loginConf) => {
 
         await next();
       } else {
-        let ticket;
-        let uid;
-        const ticketFromQuery = ctx.query[loginConf.ticketParamName || 'ticket'];
-
-        // console.log("ticketFromQuery:", ticketFromQuery, ctx.query);
-
-        if (ticket = ticketFromQuery) {
-          uid = await getUid(ctx, ticket);
-          if (uid) {
-            await ctx.cookies.set(loginConf.ticketCookieName || 'ticket', ticket, cookieConfig);
-            await ctx.cookies.set(loginConf.uidCookieName || 'uid', uid, cookieConfig);
-          }
-        }
-        if (!uid) {
-          uid = ctx.cookies.get(loginConf.uidCookieName || 'uid');
-        }
-        if (!ticket) {
-          ticket = ctx.cookies.get(loginConf.ticketCookieName || 'ticket');
-        }
-
-        ticket = ticket || '';
-
-        // console.log("ticket:", ticket);
+        const ticketFromQuery = ctx.query[ticketParam];
+        const ticket = ticketFromQuery || ctx.cookies.get(ticketCookie) || '';
+        const resolvedUid = ticketFromQuery && await getUid(ctx, ticketFromQuery);
+        const uid = resolvedUid || ctx.cookies.get(uidCookie);
 
         if (await validate(ctx, uid, ticket)) {
           ctx.uid = uid;
+          if (resolvedUid) {
+            ctx.cookies.set(ticketCookie, ticket, cookieConfig);
+            ctx.cookies.set(uidCookie, uid, cookieConfig);
+          }
 
           if (isInPath(ctx, loginConf.apiPrefix)) {
             await next();
           } else if (ticketFromQuery) {
-            const urlObj = url.parse(ctx.request.url, true);
-            delete(urlObj.query[loginConf.ticketParamName || 'ticket']);
-            delete(urlObj.search);
-            const redirectUrl = url.format(urlObj);
-            ctx.redirect(redirectUrl);
+            if (logger) logger.info('[login] callback accepted, cookies written:', !!resolvedUid);
+            ctx.redirect(callbackPath(ctx));
           } else {
             await next();
           }
@@ -79,7 +74,9 @@ module.exports = (loginConf) => {
             data: {}
           };
         } else {
-          toLoginPage(ctx);
+          if (logger) logger.info('[login] redirect to login, callback:', !!ticketFromQuery, 'ticket present:', !!ticket);
+          noCache(ctx);
+          toLoginPage(ctx, callbackPath(ctx));
         }
       }
     };
@@ -155,20 +152,30 @@ module.exports = (loginConf) => {
       ctx.redirect(`${base}${separator}${param}=${encodeURIComponent(callback)}${fragment}`);
     }
 
-    function toLoginPage(ctx) {
-      const { loginUrl, redirectUrlParamName } = loginConf;
-      // 内置登录页使用站内路径，由浏览器保留访问时的协议、域名和端口。
-      const path = ctx.request.url;
-      const callback = loginUrl.split(/[?#]/)[0] === '/login.html'
-        ? '/' + path.replace(/^[\/\\\t\r\n]+/, '')
-        : publicOrigin(ctx) + path;
-      redirectWithCallback(ctx, loginUrl, redirectUrlParamName, callback);
+    // 清理已使用或失效的票据，避免再次登录时将旧票据带入回跳地址。
+    function callbackPath(ctx) {
+      let path = ctx.request.url;
+      if (ctx.query[ticketParam] !== undefined) {
+        const query = new URLSearchParams(path.slice(path.indexOf('?') + 1));
+        query.delete(ticketParam);
+        const search = query.toString();
+        path = ctx.request.path + (search ? '?' + search : '');
+      }
+      if (builtIn && path === '/') return homePage;
+      return '/' + path.replace(/^[\/\\\t\r\n]+/, '');
+    }
+
+    function toLoginPage(ctx, path) {
+      const callback = builtIn ? path : publicOrigin(ctx) + path;
+      redirectWithCallback(ctx, loginConf.loginUrl, loginConf.redirectUrlParamName, callback);
     }
 
     function toLogoutPage(ctx) {
       const { logoutUrl, logoutredirectUrlParamName } = loginConf;
       if (logoutUrl) {
         redirectWithCallback(ctx, logoutUrl, logoutredirectUrlParamName, publicOrigin(ctx));
+      } else if (builtIn && loginConf.enableLogin && !isInIgnoreIps(ctx, loginConf.ignoreIps)) {
+        toLoginPage(ctx, homePage);
       } else {
         ctx.redirect('/');
       }

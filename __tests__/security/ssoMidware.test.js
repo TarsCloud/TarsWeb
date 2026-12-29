@@ -105,8 +105,86 @@ async function redirectFor(requestUrl, config = {}, overrides = {}) {
     assert.strictEqual(login.origin, origin);
     assert.strictEqual(new URL(login.searchParams.get('redirect_url'), login).href, origin + path);
     for (const endpoint of ['/logout', '/pages/server/api/logout']) {
-      assert.strictEqual(await redirectFor(endpoint), '/');
+      const logout = new URL(await redirectFor(endpoint), origin);
+      assert.strictEqual(logout.origin, origin);
+      assert.strictEqual(logout.pathname, '/login.html');
+      assert.strictEqual(logout.searchParams.get('redirect_url'), '/tars.html');
     }
+  });
+
+  await test('logout and repeated login go directly to the correct home page without caching', async () => {
+    for (const homePage of ['/tars.html', '/k8s.html']) {
+      const jar = new Map();
+      const logs = [];
+      const middleware = createSsoMidware(createLoginConf({
+        ignore: ['/login.html'],
+        cookieDomain: 'example.com',
+        ticketCookieName: 'web_ticket',
+        uidCookieName: 'web_uid',
+        getUidByTicket: async () => 'user',
+        validate: async (ctx, uid, ticket) => uid === 'user' && ticket === 'test-ticket',
+      }), { homePage, logger: { info: (...args) => logs.push(args) } });
+
+      async function visit(path) {
+        const target = new URL(path, 'http://example.com:3030');
+        const headers = {};
+        const ctx = createCtx({
+          request: { path: target.pathname, url: target.pathname + target.search },
+          query: Object.fromEntries(target.searchParams),
+          cookies: {
+            get: key => jar.get(key),
+            set(key, value, options) {
+              assert.strictEqual(options.path, '/');
+              assert.strictEqual(options.domain, 'example.com');
+              if (value === null) jar.delete(key);
+              else jar.set(key, value);
+            },
+          },
+          set: (name, value) => { headers[name] = value; },
+          redirect: location => { headers.Location = location; },
+        });
+        await middleware(ctx, async () => {
+          if (target.pathname === homePage) assert.strictEqual(ctx.uid, 'user');
+        });
+        assert.ok(headers['Cache-Control'].includes('no-store'));
+        return headers.Location;
+      }
+
+      const login = await visit('/');
+      assert.strictEqual(login, '/login.html?redirect_url=' + encodeURIComponent(homePage));
+      assert.strictEqual(await visit('/?ticket=expired'), login);
+      assert.strictEqual(jar.size, 0);
+      assert.strictEqual(await visit('/?ticket=test-ticket'), homePage);
+      for (let i = 0; i < 2; i++) {
+        assert.strictEqual(await visit('/pages/server/api/logout'), login);
+        assert.strictEqual(jar.size, 0);
+        assert.strictEqual(await visit(login), undefined);
+        const callback = new URL(login, 'http://example.com:3030').searchParams.get('redirect_url');
+        assert.strictEqual(await visit(callback + '?ticket=test-ticket'), homePage);
+        assert.strictEqual(jar.get('web_ticket'), 'test-ticket');
+        assert.strictEqual(await visit(homePage), undefined);
+      }
+      assert.ok(logs.length > 0);
+      assert.ok(!JSON.stringify(logs).includes('test-ticket'));
+    }
+  });
+
+  await test('SSO retries and successful callbacks keep business parameters without stale tickets', async () => {
+    const config = {
+      loginUrl: 'https://sso.example.com/login',
+      ticketParamName: 'code',
+      getUidByTicket: async () => 'user',
+      validate: async (ctx, uid, ticket) => ticket === 'valid',
+    };
+    for (const code of ['expired', 'valid']) {
+      const result = await redirectFor('/app?tab=nodes&code=' + code, config, {
+        host: 'example.com:3030', query: { tab: 'nodes', code },
+      });
+      if (code === 'valid') assert.strictEqual(result, '/app?tab=nodes');
+      else assert.strictEqual(new URL(result).searchParams.get('redirect_url'), 'http://example.com:3030/app?tab=nodes');
+    }
+    assert.strictEqual(await redirectFor('/logout', config), '/');
+    assert.strictEqual(await redirectFor('/logout', { enableLogin: false }), '/');
   });
 
   await test('SSO uses the explicit host port and keeps logout query and fragment', async () => {
