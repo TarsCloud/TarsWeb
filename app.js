@@ -44,7 +44,7 @@ app.use(limitMidware());
 
 //验证码
 const CONFIG = {
-    key: 'koa:sess',
+    key: 'koa.sess',
     maxAge: 1000 * 60 * 60 * 12, // 12小时, 设置 session 的有效时间，单位毫秒
     autoCommit: true,
     overwrite: true,
