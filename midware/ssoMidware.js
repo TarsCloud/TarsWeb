@@ -17,7 +17,8 @@ module.exports = (loginConf) => {
 
       // console.log(ctx.request.path);
 
-      if (ctx.request.path === '/logout') {
+      if (ctx.request.path === '/logout' ||
+          (ctx.method === 'GET' && ctx.request.path === '/pages/server/api/logout')) {
         ctx.cookies.set(loginConf.ticketCookieName || 'ticket', null, cookieDomainConfig);
         ctx.cookies.set(loginConf.uidCookieName || 'uid', null, cookieDomainConfig);
         toLogoutPage(ctx);
@@ -132,25 +133,44 @@ module.exports = (loginConf) => {
       return ip;
     }
 
-    // 控制跳转到登录页面
-    async function toLoginPage(ctx) {
-      if (loginConf.loginUrl.indexOf('?') === -1) {
-        ctx.redirect(`${loginConf.loginUrl}?${loginConf.redirectUrlParamName}=${encodeURIComponent(`${ctx.protocol}://${ctx.host}${ctx.request.url}`)}`);
-      } else {
-        ctx.redirect(`${loginConf.loginUrl}&${loginConf.redirectUrlParamName}=${encodeURIComponent(`${ctx.protocol}://${ctx.host}${ctx.request.url}`)}`);
+    // 第三方 SSO 需要绝对地址。代理未保留外部端口时可显式配置入口地址。
+    function publicOrigin(ctx) {
+      if (loginConf.publicOrigin) {
+        return new URL(loginConf.publicOrigin).origin;
       }
+      const origin = new URL(`${ctx.protocol}://${ctx.host}`);
+      if (!/:\d+$/.test(ctx.host) && ctx.app.proxy) {
+        const port = ctx.get('X-Forwarded-Port').split(',')[0].trim();
+        if (/^\d+$/.test(port) && Number(port) > 0 && Number(port) <= 65535) {
+          origin.port = port;
+        }
+      }
+      return origin.origin;
     }
 
-    // 控制跳转到登出页面
-    async function toLogoutPage(ctx) {
-      if (loginConf.logoutUrl) {
-        if (loginConf.loginUrl.indexOf('?') === -1) {
-          ctx.redirect(`${loginConf.logoutUrl}?${loginConf.logoutredirectUrlParamName}=${encodeURIComponent(`${ctx.protocol}://${ctx.host}`)}`);
-        } else {
-          ctx.redirect(`${loginConf.logoutUrl}&${loginConf.logoutredirectUrlParamName}=${encodeURIComponent(`${ctx.protocol}://${ctx.host}`)}`);
-        }
+    function redirectWithCallback(ctx, target, param, callback) {
+      const base = target.split('#')[0];
+      const fragment = target.slice(base.length);
+      const separator = base.includes('?') ? '&' : '?';
+      ctx.redirect(`${base}${separator}${param}=${encodeURIComponent(callback)}${fragment}`);
+    }
+
+    function toLoginPage(ctx) {
+      const { loginUrl, redirectUrlParamName } = loginConf;
+      // 内置登录页使用站内路径，由浏览器保留访问时的协议、域名和端口。
+      const path = ctx.request.url;
+      const callback = loginUrl.split(/[?#]/)[0] === '/login.html'
+        ? '/' + path.replace(/^[\/\\\t\r\n]+/, '')
+        : publicOrigin(ctx) + path;
+      redirectWithCallback(ctx, loginUrl, redirectUrlParamName, callback);
+    }
+
+    function toLogoutPage(ctx) {
+      const { logoutUrl, logoutredirectUrlParamName } = loginConf;
+      if (logoutUrl) {
+        redirectWithCallback(ctx, logoutUrl, logoutredirectUrlParamName, publicOrigin(ctx));
       } else {
-        ctx.redirect(`${ctx.protocol}://${ctx.host}`);
+        ctx.redirect('/');
       }
     }
 

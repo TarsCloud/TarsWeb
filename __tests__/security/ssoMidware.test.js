@@ -26,6 +26,9 @@ function createCtx(overrides = {}) {
   };
   const ctx = {
     ip: '',
+    method: 'GET',
+    app: { proxy: true },
+    get: () => '',
     protocol: 'http',
     host: 'example.com',
     query: {},
@@ -83,7 +86,68 @@ async function test(name, fn) {
   }
 }
 
+async function redirectFor(requestUrl, config = {}, overrides = {}) {
+  let location;
+  const ctx = createCtx({
+    request: { path: requestUrl.split('?')[0], url: requestUrl },
+    redirect: value => { location = value; },
+    ...overrides,
+  });
+  await createSsoMidware(createLoginConf(config))(ctx, () => assert.fail('expected redirect'));
+  return location;
+}
+
 (async () => {
+  await test('built-in login and logout retain the browser port even when the proxy drops it', async () => {
+    const origin = 'https://example.com:8443';
+    const path = '/index.html?tab=servers&id=1';
+    const login = new URL(await redirectFor(path), origin);
+    assert.strictEqual(login.origin, origin);
+    assert.strictEqual(new URL(login.searchParams.get('redirect_url'), login).href, origin + path);
+    for (const endpoint of ['/logout', '/pages/server/api/logout']) {
+      assert.strictEqual(await redirectFor(endpoint), '/');
+    }
+  });
+
+  await test('SSO uses the explicit host port and keeps logout query and fragment', async () => {
+    const config = {
+      loginUrl: 'https://sso.example.com/login',
+      logoutUrl: 'https://sso.example.com/logout?tenant=1#done',
+      logoutredirectUrlParamName: 'returnTo',
+    };
+    const ctx = { host: 'example.com:8080', get: () => '9000' };
+    const login = new URL(await redirectFor('/app?a=1', config, ctx));
+    assert.strictEqual(login.searchParams.get('redirect_url'), 'http://example.com:8080/app?a=1');
+    for (const endpoint of ['/logout', '/pages/server/api/logout']) {
+      const logout = new URL(await redirectFor(endpoint, config, ctx));
+      assert.strictEqual(logout.searchParams.get('tenant'), '1');
+      assert.strictEqual(logout.searchParams.get('returnTo'), 'http://example.com:8080');
+      assert.strictEqual(logout.hash, '#done');
+    }
+  });
+
+  await test('SSO supports forwarded ports and a configured external origin', async () => {
+    const config = {
+      loginUrl: 'https://sso.example.com/login?tenant=1',
+      logoutUrl: 'https://sso.example.com/logout',
+    };
+    const ctx = { protocol: 'https', get: name => name === 'X-Forwarded-Port' ? '8443, 80' : '' };
+    for (const publicOrigin of ['', 'https://public.example.com:9443']) {
+      config.publicOrigin = publicOrigin;
+      const origin = publicOrigin || 'https://example.com:8443';
+      const login = new URL(await redirectFor('/', config, ctx));
+      assert.strictEqual(login.searchParams.get('redirect_url'), origin + '/');
+      const logout = new URL(await redirectFor('/logout', config, ctx));
+      assert.strictEqual(logout.searchParams.get('url'), origin);
+    }
+    for (const port of ['invalid', '65536', '0']) {
+      const logout = new URL(await redirectFor('/logout', { logoutUrl: config.logoutUrl }, {
+        get: () => port,
+      }));
+      assert.strictEqual(logout.searchParams.get('url'), 'http://example.com');
+    }
+  });
+
   await test('does not trust spoofed forwarded client IP to impersonate a uid', async () => {
     const middleware = createSsoMidware(createLoginConf({
       ignoreIps: ['127.0.0.1'],

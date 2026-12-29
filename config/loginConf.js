@@ -27,6 +27,7 @@ module.exports = {
     userCenterUrl: '/auth.html', //登录跳转url(代码中要替换baseUserCenterUrl:localhost)
     loginUrl: '/login.html', //登录跳转url(baseLoginUrl:localhost)
     logoutUrl: '',
+    publicOrigin: '', // 第三方 SSO 回调使用的 Web 外部地址，例如 https://tars.example.com:8443
     logoutredirectUrlParamName: 'url',
     ticketCookieName: 'ticket', //cookie中保存ticket信息的cookie名
     uidCookieName: 'uid', //cookie中保存用户信息的cookie名

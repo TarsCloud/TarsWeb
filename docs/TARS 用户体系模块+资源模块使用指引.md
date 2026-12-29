@@ -22,7 +22,8 @@ tars_web默认用户体系模块提供单点登录系统和权限系统，分别
 	defaultLoginUid: 'admin',                     // 若不启用登录验证，默认用户为admin，可自行修改
 	loginUrl: '/login.html', 					  // 登录跳转url(代码中会替换localhost)
 	redirectUrlParamName: 'redirect_url',         //跳转到登录url的时所带的原url参数名，如：***/login?service=***，默认是service
-	logoutUrl: '',                                // 用户登出跳转页面链接，默认跳转到等哭页面
+	logoutUrl: '',                                // 退出地址，留空时返回本站根路径
+	publicOrigin: '',                             // 第三方 SSO 回调使用的 Web 外部地址，例如 https://tars.example.com:8443。留空时使用请求的协议和主机，主机缺少端口时读取 X-Forwarded-Port
 	userCenterUrl: '/auth.html',   	  			  //用户中心url
 	logoutredirectUrlParamName: 'url',            // 跳转到登出页面时url所带的原URL的参数名
 	ticketCookieName: 'ticket',                   //cookie中保存ticket信息的cookie名
